@@ -1,0 +1,11 @@
+// Impostazioni comuni. I valori reali vengono da Supabase.xcconfig, generato da
+// scripts/gen-config.sh (non versionato). Nota: in un .xcconfig "//" inizia un
+// commento, per questo l'URL è salvato senza "https://" (SUPABASE_HOST).
+APP_VERSION = 1.0.0
+BUILD_NUMBER = 1
+SUPABASE_HOST =
+SUPABASE_ANON_KEY =
+UPDATE_REPO = Nanobuo/myFifty
+DEVELOPMENT_TEAM =
+
+#include? "Supabase.xcconfig"

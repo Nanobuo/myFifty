@@ -1,14 +1,18 @@
 import Foundation
 
 public enum Money {
-    private static let locale = Locale(identifier: "it_IT")
-
+    /// "1.234,56 €" — formattazione italiana fissa, identica su ogni dispositivo.
     public static func format(_ cents: Int64, currency: String = "EUR") -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .currency
-        f.locale = locale
-        f.currencyCode = currency
-        return f.string(from: NSDecimalNumber(mantissa: UInt64(abs(cents)), exponent: -2, isNegative: cents < 0)) ?? "\(cents)"
+        let a = cents.magnitude
+        var intPart = String(a / 100)
+        var groups: [String] = []
+        while intPart.count > 3 {
+            groups.insert(String(intPart.suffix(3)), at: 0)
+            intPart.removeLast(3)
+        }
+        groups.insert(intPart, at: 0)
+        let symbol = currency == "EUR" ? "€" : currency
+        return (cents < 0 ? "-" : "") + groups.joined(separator: ".") + "," + String(format: "%02d", Int(a % 100)) + "\u{00A0}" + symbol
     }
 
     public static func formatSigned(_ cents: Int64, currency: String = "EUR") -> String {

@@ -1,0 +1,9 @@
+Config/Supabase.xcconfig
+MyFifty.xcodeproj/
+MyFifty/Info.plist
+build/
+DerivedData/
+.build/
+.swiftpm/
+*.xcuserstate
+xcuserdata/

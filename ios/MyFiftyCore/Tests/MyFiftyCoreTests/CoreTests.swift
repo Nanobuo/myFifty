@@ -59,7 +59,9 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(Money.parse("abc"))
         XCTAssertNil(Money.parse(""))
         XCTAssertEqual(Money.plain(1250), "12,50")
-        XCTAssertTrue(Money.format(123456).contains("1.234,56"))
+        XCTAssertEqual(Money.format(123456), "1.234,56\u{00A0}€")
+        XCTAssertEqual(Money.format(-5), "-0,05\u{00A0}€")
+        XCTAssertEqual(Money.format(123456789), "1.234.567,89\u{00A0}€")
     }
 
     func testDays() {
