@@ -3,6 +3,13 @@
 Porting SwiftUI dell'app Android: stesso database Supabase, stesse funzioni, file di backup
 compatibili tra le due piattaforme. Android e iOS possono convivere nella stessa casa.
 
+<p align="center">
+  <img src="../docs/screenshots/ios/1_movimenti.png" width="200">
+  <img src="../docs/screenshots/ios/1_movimenti_scuro.png" width="200">
+  <img src="../docs/screenshots/ios/2_statistiche.png" width="200">
+  <img src="../docs/screenshots/ios/4_editor.png" width="200">
+</p>
+
 ## Funzioni
 
 | | Android | iOS |
