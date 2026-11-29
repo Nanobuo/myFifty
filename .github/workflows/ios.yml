@@ -1,0 +1,21 @@
+name: iOS
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["ios/**", ".github/workflows/ios.yml", "supabase.properties"]
+  pull_request:
+    paths: ["ios/**"]
+  workflow_dispatch:
+
+jobs:
+  core-tests:
+    name: Test logica (MyFiftyCore)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: swift test
+        working-directory: ios/MyFiftyCore
+        run: |
+          swift --version
+          swift test
