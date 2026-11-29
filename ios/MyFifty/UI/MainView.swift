@@ -57,6 +57,7 @@ struct MainView: View {
                     Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
             }
+            .tint(.primary)
         }
     }
 }

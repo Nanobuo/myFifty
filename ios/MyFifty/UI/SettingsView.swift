@@ -98,7 +98,9 @@ struct SettingsView: View {
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
                 Button { newCategory = true } label: { Label("Aggiungi categoria", systemImage: "plus") }
             }

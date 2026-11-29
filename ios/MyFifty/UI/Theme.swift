@@ -156,6 +156,7 @@ struct Chip: View {
             .background(selected ? Color.goldContainer : Color.clear, in: Capsule())
             .overlay(Capsule().strokeBorder(selected ? Color.clear : Color.secondary.opacity(0.35)))
             .foregroundStyle(selected ? Color.onGoldContainer : Color.primary)
+            .fixedSize()
         }
         .buttonStyle(.plain)
     }

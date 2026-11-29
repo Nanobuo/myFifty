@@ -9,7 +9,7 @@ struct MyFiftyApp: App {
             RootView()
                 .environment(model)
                 .preferredColorScheme(model.theme.colorScheme)
-                .tint(Color.accentColor)
+                .tint(Color("AccentColor"))
         }
     }
 }

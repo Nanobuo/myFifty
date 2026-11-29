@@ -103,9 +103,14 @@ struct ExpenseEditorView: View {
                             Chip(label: c.name, symbol: c.symbol, tint: c.uiColor, selected: category == c.key) { category = c.key }
                         }
                         Button { newCategory = true } label: {
-                            Label("Nuova", systemImage: "plus").font(.subheadline)
-                                .padding(.horizontal, 12).padding(.vertical, 8)
-                                .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
+                            HStack(spacing: 6) {
+                                Image(systemName: "plus")
+                                Text("Nuova").lineLimit(1)
+                            }
+                            .font(.subheadline)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
+                            .fixedSize()
                         }
                         .buttonStyle(.plain)
                     }
