@@ -27,6 +27,8 @@ struct SettingsView: View {
     @State private var exportName = ""
     @State private var importing = false
     @State private var importPreview: ImportExport.ImportResult?
+    @State private var confirmSignOut = false
+    @State private var notificationsAllowed = true
 
     var body: some View {
         Group {
@@ -57,13 +59,13 @@ struct SettingsView: View {
                             Image(systemName: "doc.on.doc")
                         }
                         .buttonStyle(.borderless)
-                        ShareLink(item: "Unisciti alla casa \"\(d.household.name)\" su myFifty per dividere le spese! Codice invito: \(d.household.inviteCode)") {
+                        ShareLink(item: inviteMessage(d.household)) {
                             Image(systemName: "square.and.arrow.up")
                         }
                         .buttonStyle(.borderless)
                         Button { confirmRegen = true } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.borderless)
                     }
-                    Text("Chi vive con te installa myFifty, si registra e inserisce questo codice.")
+                    Text("Condividi il link: chi lo apre con myFifty installato entra subito nella casa. In alternativa può inserire il codice a mano.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -105,6 +107,29 @@ struct SettingsView: View {
                 Button { newCategory = true } label: { Label("Aggiungi categoria", systemImage: "plus") }
             }
 
+            Section {
+                Toggle(isOn: Binding(get: { model.notifyActivity }, set: { model.notifyActivity = $0 })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Attività dei coinquilini")
+                        Text("Spese aggiunte, modificate o eliminate dagli altri (controllate quando iOS lo consente)")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Toggle(isOn: Binding(get: { model.notifyReminders }, set: { model.notifyReminders = $0 })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Promemoria")
+                        Text("Saldo negli ultimi giorni del mese e spese ricorrenti da aggiungere a inizio mese")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if !notificationsAllowed {
+                    Button("Le notifiche sono disattivate: apri le impostazioni") {
+                        if let u = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(u) }
+                    }
+                }
+            } header: { Text("Notifiche") }
+            .task { notificationsAllowed = await Notifications.isAuthorized() }
+
             Section("Aspetto") {
                 Picker("Tema", selection: Binding(get: { model.theme }, set: { model.theme = $0 })) {
                     ForEach(ThemeMode.allCases) { Text($0.label).tag($0) }
@@ -143,7 +168,9 @@ struct SettingsView: View {
                     Text(model.myName.isEmpty ? "—" : model.myName).font(.headline)
                     Text(model.myEmail ?? "").font(.caption).foregroundStyle(.secondary)
                 }
-                Button("Esci") { Task { await model.signOut() } }
+                Button("Esci") {
+                    if model.pending.isEmpty { Task { await model.signOut() } } else { confirmSignOut = true }
+                }
                 Button("Lascia la casa", role: .destructive) { confirmLeave = true }
             }
 
@@ -168,6 +195,11 @@ struct SettingsView: View {
             TextField("Nome", text: $textValue)
             Button("Salva") { Task { await model.updateName(textValue) } }
             Button("Annulla", role: .cancel) {}
+        }
+        .confirmationDialog("Uscire dall'account?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button("Esci comunque", role: .destructive) { Task { await model.signOut() } }
+        } message: {
+            Text("Ci sono \(model.pending.count) modifiche non ancora sincronizzate (sei offline). Se esci adesso andranno perse.")
         }
         .confirmationDialog("Generare un nuovo codice?", isPresented: $confirmRegen, titleVisibility: .visible) {
             Button("Genera") { Task { await model.regenerateInvite() } }
@@ -197,6 +229,11 @@ struct SettingsView: View {
         .sheet(isPresented: Binding(get: { importPreview != nil }, set: { if !$0 { importPreview = nil } })) {
             if let r = importPreview { ImportPreviewView(result: r) { importPreview = nil } }
         }
+    }
+
+    private func inviteMessage(_ h: Household) -> String {
+        let base = Bundle.main.object(forInfoDictionaryKey: "InviteURL") as? String ?? "https://nanobuo.github.io/myFifty/invito/"
+        return "Unisciti alla casa \"\(h.name)\" su myFifty per dividere le spese! Apri questo link: \(base)?c=\(h.inviteCode)\n(oppure inserisci il codice \(h.inviteCode) nell'app)"
     }
 
     private func spaced(_ code: String) -> String {

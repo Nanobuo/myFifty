@@ -6,6 +6,8 @@ BUILD_NUMBER = 1
 SUPABASE_HOST =
 SUPABASE_ANON_KEY =
 UPDATE_REPO = Nanobuo/myFifty
+INVITE_HOST = nanobuo.github.io
+INVITE_PATH = /myFifty/invito
 DEVELOPMENT_TEAM =
 
 #include? "Supabase.xcconfig"

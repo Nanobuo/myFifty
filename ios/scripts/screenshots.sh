@@ -34,4 +34,6 @@ shot 1_movimenti_scuro  -demo -demoDark
 shot 2_statistiche      -demo -demoTab 1
 shot 3_altro_scuro      -demo -demoDark -demoTab 2
 shot 4_editor           -demo -demoEditor
+shot 5_ricerca          -demo -demoSearch
+shot 6_offline_scuro    -demo -demoDark -demoOffline
 echo "Screenshot in $OUT"

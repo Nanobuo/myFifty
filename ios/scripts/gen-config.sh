@@ -36,5 +36,7 @@ SUPABASE_ANON_KEY = $KEY
 APP_VERSION = ${VERSION:-1.0.0}
 BUILD_NUMBER = $BUILD
 UPDATE_REPO = $REPO
+INVITE_HOST = $(printf '%s' "${REPO%%/*}" | tr '[:upper:]' '[:lower:]').github.io
+INVITE_PATH = /${REPO#*/}/invito
 CFG
 echo "Config/Supabase.xcconfig: host=${HOST:-<vuoto>} versione=${VERSION:-1.0.0} build=$BUILD"

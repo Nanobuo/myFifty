@@ -18,6 +18,20 @@ struct RootView: View {
         }
         .overlay(alignment: .bottom) { ToastView() }
         .task { await model.checkForUpdates(manual: false) }
+        .task(id: model.gate == .ready) {
+            // chiede una volta il permesso per le notifiche, quando l'app è pronta
+            guard model.gate == .ready, !model.isDemo, !UserDefaults.standard.bool(forKey: "asked_notifications") else { return }
+            UserDefaults.standard.set(true, forKey: "asked_notifications")
+            _ = await Notifications.requestAuthorization()
+            Notifications.scheduleBackgroundRefresh()
+        }
+        .alert("Entrare nella casa?", isPresented: inviteShown) {
+            Button("Entra") { Task { await model.acceptInvite() } }
+            Button("Annulla", role: .cancel) { model.pendingInvite = nil }
+        } message: {
+            let c = model.pendingInvite ?? ""
+            Text("Hai aperto un invito a una casa su myFifty (codice \(c.prefix(4)) \(c.dropFirst(4))). Vuoi unirti?")
+        }
         .alert(updateTitle, isPresented: updateAlertShown) {
             if case .available(let r) = model.update {
                 Button("Apri la pagina") { if let u = URL(string: r.pageURL) { openURL(u) }; model.update = .idle }
@@ -28,6 +42,14 @@ struct RootView: View {
         } message: {
             Text(updateMessage)
         }
+    }
+
+    /// L'invito si mostra dopo il login (prima resta in attesa).
+    private var inviteShown: Binding<Bool> {
+        Binding(
+            get: { model.pendingInvite != nil && (model.gate == .ready || model.gate == .noHousehold) },
+            set: { if !$0 { model.pendingInvite = nil } }
+        )
     }
 
     private var updateAlertShown: Binding<Bool> {

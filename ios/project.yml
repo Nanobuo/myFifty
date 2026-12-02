@@ -50,6 +50,15 @@ targets:
         SupabaseURL: https://$(SUPABASE_HOST)
         SupabaseKey: $(SUPABASE_ANON_KEY)
         UpdateRepo: $(UPDATE_REPO)
+        # pagina web dell'invito (GitHub Pages, docs/site)
+        InviteURL: https://$(INVITE_HOST)$(INVITE_PATH)/
+        # link d'invito myfifty://join?code=...
+        CFBundleURLTypes:
+          - CFBundleURLName: com.nanobuo.myfifty
+            CFBundleURLSchemes: [myfifty]
+        # controllo delle novità in background per le notifiche
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.nanobuo.myfifty.refresh]
     dependencies:
       - package: Supabase
         product: Supabase

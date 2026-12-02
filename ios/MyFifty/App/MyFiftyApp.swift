@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct MyFiftyApp: App {
     @State private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -10,6 +11,14 @@ struct MyFiftyApp: App {
                 .environment(model)
                 .preferredColorScheme(model.theme.colorScheme)
                 .tint(Color("AccentColor"))
+                .onOpenURL { model.handle(url: $0) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { Notifications.scheduleBackgroundRefresh() }
+        }
+        // controllo delle novità dei coinquilini, quando iOS lo concede
+        .backgroundTask(.appRefresh(Notifications.refreshTaskId)) {
+            await Notifications.backgroundRefresh()
         }
     }
 }

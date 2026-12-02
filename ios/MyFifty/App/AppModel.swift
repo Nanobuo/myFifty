@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 import SwiftUI
 import MyFiftyCore
@@ -59,6 +60,29 @@ final class AppModel {
     var toast: String?
     var update: UpdateState = .idle
 
+    // offline
+    private var cache: LocalCache?
+    /// true se l'ultimo tentativo di contattare il server è fallito per mancanza di rete
+    private(set) var offline = false
+    /// modifiche fatte sul telefono non ancora inviate al server
+    private(set) var pending: [PendingOp] = []
+    private var syncing = false
+    private let pathMonitor = NWPathMonitor()
+
+    /// codice ricevuto da un link d'invito, in attesa di conferma (o del login)
+    var pendingInvite: String?
+
+    // notifiche
+    var notifyActivity: Bool = Notifications.activityEnabled {
+        didSet { Notifications.activityEnabled = notifyActivity; Notifications.scheduleBackgroundRefresh() }
+    }
+    var notifyReminders: Bool = Notifications.remindersEnabled {
+        didSet {
+            Notifications.remindersEnabled = notifyReminders
+            if let d = data { Notifications.scheduleReminders(for: d, today: today()) }
+        }
+    }
+
     // modalità demo (screenshot / prova senza server)
     private(set) var isDemo = false
     private var demoUserId: String?
@@ -81,7 +105,9 @@ final class AppModel {
         return hh.isEmpty ? .noHousehold : .ready
     }
 
-    var myId: String? { demoUserId ?? service?.currentUserId }
+    var myId: String? {
+        demoUserId ?? service?.currentUserId ?? cache.flatMap { $0.userId.isEmpty ? nil : $0.userId }
+    }
     var myEmail: String? { isDemo ? "anna@esempio.it" : service?.currentEmail }
     func today() -> Day { todayOverride ?? Day.today() }
 
@@ -104,6 +130,17 @@ final class AppModel {
         }
         let s = SupabaseService(cfg)
         service = s
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in
+                guard let self else { return }
+                if path.status == .satisfied {
+                    if self.offline || !self.pending.isEmpty { await self.refresh(spinner: false) }
+                } else {
+                    self.offline = true
+                }
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "myfifty.network"))
         authTask = Task { [weak self] in
             for await (_, session) in s.client.auth.authStateChanges {
                 await self?.onAuth(authenticated: session != nil)
@@ -116,10 +153,24 @@ final class AppModel {
         isAuthenticated = authenticated
         guard was != authenticated else { return }
         if authenticated {
+            let c = LocalStore.load(userId: service?.currentUserId)
+            cache = c
+            pending = c.pending
+            if !c.households.isEmpty {
+                // apre subito con i dati salvati, poi aggiorna dal server
+                households = c.households
+                myName = c.myName
+                selectCurrent()
+            }
             await loadHouseholds()
-            myName = (try? await service?.myDisplayName()) ?? ""
+            if let name = try? await service?.myDisplayName(), !name.isEmpty {
+                myName = name
+                updateCache { $0.myName = name }
+            }
         } else {
             realtimeTask?.cancel()
+            cache = nil
+            pending = []
             households = nil
             data = nil
         }
@@ -133,10 +184,16 @@ final class AppModel {
             let hh = try await s.households()
             households = hh
             loadError = nil
+            offline = false
+            updateCache { c in
+                c.households = hh
+                c.snapshots = c.snapshots.filter { k, _ in hh.contains { $0.id == k } }
+            }
             selectCurrent()
         } catch is CancellationError {
         } catch {
-            if households == nil { loadError = Self.friendly(error) } else { show(error) }
+            if Self.isNetwork(error) { offline = true }
+            if households == nil { loadError = Self.friendly(error) } else if !Self.isNetwork(error) { show(error) }
         }
     }
 
@@ -151,7 +208,10 @@ final class AppModel {
 
     private func open(_ h: Household) {
         realtimeTask?.cancel()
-        data = HouseholdData(household: h)
+        data = nil
+        var snap = cache?.snapshots[h.id] ?? Snapshot(household: h)
+        snap.household = h
+        publish(snap)
         guard let s = service else { return }
         realtimeTask = Task { [weak self] in
             await self?.refresh(spinner: false)
@@ -173,6 +233,7 @@ final class AppModel {
         if spinner { refreshing = true }
         defer { refreshing = false }
         do {
+            await sync()
             let id = current.household.id
             let hh = try await s.households()
             households = hh
@@ -181,14 +242,103 @@ final class AppModel {
             async let categories = s.categories(householdId: id)
             async let expenses = s.expenses(householdId: id)
             let (m, c, e) = try await (members, categories, expenses)
+            offline = false
+            let snap = Snapshot(household: h, members: m, categories: c.isEmpty ? MyFiftyCore.Category.defaults : c, expenses: e)
+            updateCache { cc in cc.households = hh; cc.snapshots[id] = snap }
             if data?.household.id == id {
-                data = HouseholdData(household: h, members: m, expenses: e,
-                                     categories: c.isEmpty ? MyFiftyCore.Category.defaults : c, loaded: true)
+                publish(snap, loaded: true)
+                if let d = data { Notifications.scheduleReminders(for: d, today: today()) }
             }
+            // ciò che si vede ora è "già visto": le notifiche mostrano solo le novità successive
+            Notifications.markSeenNow()
         } catch is CancellationError {
         } catch {
-            show(error)
+            if Self.isNetwork(error) {
+                offline = true
+                if spinner { show("Sei offline: vedi i dati salvati sul telefono") }
+            } else {
+                show(error)
+            }
         }
+    }
+
+    // MARK: offline
+
+    /// Mostra i dati di una casa con sopra le modifiche ancora in attesa.
+    private func publish(_ snap: Snapshot, loaded: Bool? = nil) {
+        let r = Offline.apply(expenses: snap.expenses, categories: snap.categories, ops: pending,
+                              householdId: snap.household.id, me: myId)
+        data = HouseholdData(household: snap.household, members: snap.members, expenses: r.expenses,
+                             categories: r.categories, loaded: loaded ?? (data?.loaded == true || !snap.expenses.isEmpty))
+    }
+
+    private func updateCache(_ change: (inout LocalCache) -> Void) {
+        guard var c = cache else { return }
+        change(&c)
+        cache = c
+        LocalStore.save(c)
+    }
+
+    static func isNetwork(_ error: Error) -> Bool {
+        if error is URLError { return true }
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain { return true }
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? Error { return isNetwork(underlying) }
+        return false
+    }
+
+    /// Aggiunge modifiche alla coda, le mostra subito e prova a inviarle.
+    private func enqueue(_ ops: [PendingOp]) {
+        guard !ops.isEmpty else { return }
+        if isDemo { show("Modalità demo: le modifiche non vengono salvate"); return }
+        pending += ops
+        updateCache { $0.pending = pending }
+        if let d = data {
+            publish(cache?.snapshots[d.household.id]
+                    ?? Snapshot(household: d.household, members: d.members, categories: d.categories, expenses: d.expenses))
+        }
+        Task { await refresh(spinner: false) }
+    }
+
+    /// Invia al server le modifiche in attesa, in ordine. Si ferma alla prima mancanza di rete.
+    private func sync() async {
+        guard !syncing, let s = service else { return }
+        syncing = true
+        defer { syncing = false }
+        while let op = pending.first {
+            do {
+                switch op {
+                case .upsertExpense(let w): try await s.upsertExpenses([w])
+                case .deleteExpense(_, let id): try await s.deleteExpense(id: id)
+                case .upsertCategory(let c): try await s.saveCategory(c)
+                case .deleteCategory(let h, let key): try await s.deleteCategory(householdId: h, key: key)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                if Self.isNetwork(error) { offline = true; return }
+                // rifiutata dal server (es. membro uscito dalla casa): la scartiamo per non bloccare la coda
+                show("Una modifica non è stata salvata: \(Self.friendly(error))")
+            }
+            pending.removeFirst()
+            updateCache { $0.pending = pending }
+        }
+    }
+
+    // MARK: invito tramite link
+
+    /// myfifty://join?code=X oppure https://<utente>.github.io/<repo>/invito/?c=X
+    func handle(url: URL) {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let raw = items.first { $0.name == "code" || $0.name == "c" }?.value ?? url.lastPathComponent
+        let code = String(raw.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(8))
+        if code.count == 8 { pendingInvite = code }
+    }
+
+    func acceptInvite() async {
+        guard let code = pendingInvite else { return }
+        pendingInvite = nil
+        _ = await joinHousehold(code: code)
     }
 
     // MARK: helpers
@@ -203,7 +353,10 @@ final class AppModel {
         guard let s = service else { return false }
         busy = true
         defer { busy = false }
-        do { try await action(s); return true } catch is CancellationError { return false } catch { show(error); return false }
+        do { try await action(s); return true } catch is CancellationError { return false } catch {
+            if Self.isNetwork(error) { show("Serve una connessione a Internet per questa operazione") } else { show(error) }
+            return false
+        }
     }
 
     // MARK: auth
@@ -225,14 +378,22 @@ final class AppModel {
         }
     }
 
+    /// Esce dall'account; le modifiche non sincronizzate vengono perse (la UI avvisa prima).
     func signOut() async {
-        await run { try await $0.signOut() }
+        guard let s = service else { return }
+        busy = true
+        defer { busy = false }
+        try? await s.signOut()
+        LocalStore.clear()
+        cache = nil
+        pending = []
         selectedHouseholdId = nil
     }
 
     func updateName(_ name: String) async {
         if await run({ try await $0.updateDisplayName(name) }) {
             myName = name.trimmingCharacters(in: .whitespaces)
+            updateCache { $0.myName = myName }
             await refresh(spinner: false)
         }
     }
@@ -277,6 +438,8 @@ final class AppModel {
     func leaveHousehold() async {
         guard let h = data?.household else { return }
         if await run({ try await $0.leaveHousehold(householdId: h.id) }) {
+            pending.removeAll { $0.householdId == h.id }
+            updateCache { $0.pending = pending; $0.snapshots[h.id] = nil }
             realtimeTask?.cancel()
             data = nil
             selectedHouseholdId = nil
@@ -286,18 +449,17 @@ final class AppModel {
 
     // MARK: movimenti
 
+    // Le modifiche ai movimenti e alle categorie funzionano anche offline (coda).
+
     func saveExpense(_ e: ExpenseWrite, isNew: Bool) async -> Bool {
-        let ok = await run { s in
-            if isNew { try await s.insertExpense(e) } else { try await s.updateExpense(e) }
-        }
-        if ok { await refresh(spinner: false) }
-        return ok
+        enqueue([.upsertExpense(e)])
+        return true
     }
 
     func deleteExpense(id: String) async -> Bool {
-        let ok = await run { try await $0.deleteExpense(id: id) }
-        if ok { await refresh(spinner: false) }
-        return ok
+        guard let h = data?.household else { return false }
+        enqueue([.deleteExpense(householdId: h.id, id: id)])
+        return true
     }
 
     func pendingRecurring(_ month: YearMonth) -> [Expense] {
@@ -307,23 +469,18 @@ final class AppModel {
     func addRecurring(_ month: YearMonth) async {
         let list = pendingRecurring(month).map { Recurring.copy($0, into: month) }
         guard !list.isEmpty else { return }
-        if await run({ try await $0.upsertExpenses(list) }) {
-            await refresh(spinner: false)
-            show(list.count == 1 ? "Aggiunta 1 spesa ricorrente" : "Aggiunte \(list.count) spese ricorrenti")
-        }
+        enqueue(list.map { .upsertExpense($0) })
+        show(list.count == 1 ? "Aggiunta 1 spesa ricorrente" : "Aggiunte \(list.count) spese ricorrenti")
     }
 
     /// Registra un pagamento tra membri: oggi se si salda il mese in corso, altrimenti l'ultimo giorno del mese.
     func recordTransfer(_ t: Ledger.Transfer, month: YearMonth) async {
         guard let h = data?.household else { return }
-        let day = min(month.atEndOfMonth, today())
         let w = ExpenseWrite(householdId: h.id, kind: .settlement, description: "Saldo", category: MyFiftyCore.Category.other,
-                             amountCents: t.amountCents, date: day, paidBy: t.from, splitAmong: [t.to],
-                             recurring: false, notes: "")
-        if await run({ try await $0.insertExpense(w) }) {
-            await refresh(spinner: false)
-            show("Saldo registrato")
-        }
+                             amountCents: t.amountCents, date: min(month.atEndOfMonth, today()), paidBy: t.from,
+                             splitAmong: [t.to], recurring: false, notes: "")
+        enqueue([.upsertExpense(w)])
+        show("Saldo registrato")
     }
 
     // MARK: categorie
@@ -334,19 +491,14 @@ final class AppModel {
         var cat = c
         cat.householdId = h.id
         cat.name = String(c.name.trimmingCharacters(in: .whitespaces).prefix(40))
-        if await run({ try await $0.saveCategory(cat) }) {
-            await refresh(spinner: false)
-            return cat.key
-        }
-        return nil
+        enqueue([.upsertCategory(cat)])
+        return cat.key
     }
 
     func deleteCategory(_ key: String) async {
         guard let h = data?.household else { return }
-        if await run({ try await $0.deleteCategory(householdId: h.id, key: key) }) {
-            await refresh(spinner: false)
-            show("Categoria eliminata: i suoi movimenti sono ora in \"Altro\"")
-        }
+        enqueue([.deleteCategory(householdId: h.id, key: key)])
+        show("Categoria eliminata: i suoi movimenti sono ora in \"Altro\"")
     }
 
     // MARK: import / export
@@ -367,13 +519,8 @@ final class AppModel {
     }
 
     func applyImport(_ r: ImportExport.ImportResult) async {
-        if await run({ s in
-            try await s.insertCategories(r.newCategories)
-            try await s.upsertExpenses(r.toWrite)
-        }) {
-            await refresh(spinner: false)
-            show("Import completato: \(r.newCount) nuovi, \(r.updatedCount) aggiornati")
-        }
+        enqueue(r.newCategories.map { .upsertCategory($0) } + r.toWrite.map { .upsertExpense($0) })
+        show("Import completato: \(r.newCount) nuovi, \(r.updatedCount) aggiornati")
     }
 
     // MARK: aggiornamenti
@@ -431,5 +578,6 @@ final class AppModel {
         households = [d.household]
         myName = "Anna"
         isAuthenticated = true
+        offline = ProcessInfo.processInfo.arguments.contains("-demoOffline")
     }
 }

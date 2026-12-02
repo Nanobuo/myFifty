@@ -27,7 +27,7 @@ public struct Household: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-public struct Member: Hashable, Identifiable, Sendable {
+public struct Member: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
     public var role: String

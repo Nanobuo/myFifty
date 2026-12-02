@@ -118,6 +118,21 @@ final class SupabaseService: @unchecked Sendable {
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    // MARK: Registro attività
+
+    /// Attività degli altri membri (di tutte le mie case) successive a `since` (ISO-8601).
+    func activity(since: String, excluding me: String) async throws -> [Activity] {
+        try await client.from("activity").select()
+            .gt("created_at", value: since)
+            .neq("actor", value: me)
+            .order("created_at")
+            .limit(50)
+            .execute().value
+    }
+
+    /// Attende che la sessione salvata sia caricata (e rinnovata se serve).
+    func ensureSession() async -> Bool { (try? await client.auth.session) != nil }
+
     // MARK: Categorie
 
     func categories(householdId: String) async throws -> [MyFiftyCore.Category] {

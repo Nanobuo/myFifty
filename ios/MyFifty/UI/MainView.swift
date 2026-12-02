@@ -15,10 +15,20 @@ struct MainView: View {
     @State private var month = YearMonth.current()
     @State private var editor: EditorTarget?
     @State private var addHousehold = false
+    @State private var showSearch = false
 
     var body: some View {
         TabView(selection: $tab) {
-            NavigationStack { MonthView(month: $month, editor: $editor).toolbar { householdMenu } }
+            NavigationStack {
+                MonthView(month: $month, editor: $editor)
+                    .toolbar {
+                        householdMenu
+                        ToolbarItem(placement: .topBarTrailing) {
+                            NavigationLink { SearchView(editor: $editor) } label: { Image(systemName: "magnifyingglass") }
+                                .accessibilityLabel("Cerca movimenti")
+                        }
+                    }
+            }
                 .tabItem { Label("Movimenti", systemImage: "list.bullet.rectangle") }.tag(0)
             NavigationStack { StatsView().toolbar { householdMenu } }
                 .tabItem { Label("Statistiche", systemImage: "chart.bar") }.tag(1)
@@ -27,6 +37,7 @@ struct MainView: View {
         }
         .sheet(item: $editor) { t in ExpenseEditorView(existing: t.expense, month: t.month) }
         .sheet(isPresented: $addHousehold) { HouseholdSetupView(isSheet: true) }
+        .sheet(isPresented: $showSearch) { NavigationStack { SearchView(editor: $editor) } }
         .onChange(of: scenePhase) { _, phase in
             // al ritorno in primo piano ricarica (il realtime potrebbe essersi disconnesso)
             if phase == .active { Task { await model.refresh(spinner: false) } }
@@ -36,6 +47,7 @@ struct MainView: View {
             let args = ProcessInfo.processInfo.arguments
             if let i = args.firstIndex(of: "-demoTab"), i + 1 < args.count, let n = Int(args[i + 1]) { tab = n }
             if args.contains("-demoEditor") { editor = EditorTarget(expense: nil, month: month) }
+            if args.contains("-demoSearch") { showSearch = true }
         }
     }
 
@@ -104,8 +116,13 @@ struct MonthView: View {
             return t.isEmpty ? nil : (target, t)
         }()
 
+        let pendingIds = Offline.pendingExpenseIds(model.pending)
+
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
+                if model.offline || !model.pending.isEmpty {
+                    SyncBanner(offline: model.offline, pendingCount: model.pending.count)
+                }
                 HStack {
                     Button { month = month.minus(1) } label: { Image(systemName: "chevron.left").padding(10) }
                     Spacer()
@@ -161,7 +178,9 @@ struct MonthView: View {
                     Text(dayLabel(entry.key)).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         .padding(.top, 10).padding(.leading, 4)
                     ForEach(entry.value) { e in
-                        Button { editor = EditorTarget(expense: e, month: month) } label: { ExpenseRow(expense: e, data: d, me: me) }
+                        Button { editor = EditorTarget(expense: e, month: month) } label: {
+                            ExpenseRow(expense: e, data: d, me: me, pending: pendingIds.contains(e.id))
+                        }
                             .buttonStyle(.plain)
                     }
                 }
@@ -187,6 +206,8 @@ struct ExpenseRow: View {
     let expense: Expense
     let data: HouseholdData
     let me: String?
+    var pending = false
+    var showDate = false
 
     var body: some View {
         let e = expense
@@ -202,8 +223,12 @@ struct ExpenseRow: View {
                 HStack(spacing: 4) {
                     Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
                     if e.recurring { Image(systemName: "arrow.triangle.2.circlepath").font(.caption2).foregroundStyle(.secondary) }
+                    if pending {
+                        Image(systemName: "icloud.and.arrow.up").font(.caption2).foregroundStyle(Color.accentColor)
+                            .accessibilityLabel("Non ancora sincronizzato")
+                    }
                 }
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(showDate ? "\(shortDate(e.date)) · \(subtitle)" : subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
@@ -219,6 +244,13 @@ struct ExpenseRow: View {
         .padding(12)
         .background(Color.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contentShape(Rectangle())
+    }
+
+    private func shortDate(_ d: Day) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.dateFormat = "d MMM"
+        return f.string(from: d.date())
     }
 
     private var title: String {
@@ -292,5 +324,25 @@ struct SettlementCard: View {
         } message: { t in
             Text("Verrà registrato un saldo di \(Money.format(t.amountCents, currency: data.currency)) da \(data.nameOf(t.from)) a \(data.nameOf(t.to)) nel mese di \(month.monthName).")
         }
+    }
+}
+
+/// "Offline · 2 modifiche in attesa" / "Sincronizzazione in corso…"
+struct SyncBanner: View {
+    let offline: Bool
+    let pendingCount: Int
+    var body: some View {
+        let n = pendingCount == 1 ? "1 modifica" : "\(pendingCount) modifiche"
+        HStack(spacing: 12) {
+            Image(systemName: offline ? "icloud.slash" : "icloud.and.arrow.up")
+            Text(offline && pendingCount == 0 ? "Sei offline: vedi i dati salvati sul telefono"
+                 : offline ? "Offline · \(n) in attesa di sincronizzazione"
+                 : "Sincronizzazione di \(n)…")
+                .font(.footnote)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Color.surfaceHigh, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
