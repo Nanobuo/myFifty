@@ -64,6 +64,26 @@ create table if not exists public.expenses (
 create index if not exists expenses_household_date_idx on public.expenses (household_id, expense_date desc);
 
 -- ---------------------------------------------------------------------
+-- Registro attività (per le notifiche "Bruno ha aggiunto ..." e, in
+-- futuro, lo storico delle modifiche). Scritto solo dai trigger.
+-- ---------------------------------------------------------------------
+create table if not exists public.activity (
+  id               bigint generated always as identity primary key,
+  household_id     uuid not null references public.households (id) on delete cascade,
+  actor            uuid references public.profiles (id) on delete set null,
+  actor_name       text not null default '',
+  action           text not null check (action in
+                     ('expense_added', 'expense_updated', 'expense_deleted', 'member_joined', 'member_left')),
+  expense_id       uuid,
+  kind             text,
+  description      text,
+  amount_cents     bigint,
+  old_amount_cents bigint,
+  created_at       timestamptz not null default now()
+);
+create index if not exists activity_household_created_idx on public.activity (household_id, created_at desc);
+
+-- ---------------------------------------------------------------------
 -- Categorie (per casa, modificabili dai membri). La categoria 'other'
 -- ("Altro") esiste sempre e non si può eliminare.
 -- ---------------------------------------------------------------------
@@ -129,8 +149,10 @@ begin
   if old.key = 'other' then
     raise exception 'la categoria Altro non si può eliminare';
   end if;
+  perform set_config('myfifty.skip_activity', 'on', true);
   update public.expenses set category = 'other'
   where household_id = old.household_id and category = old.key;
+  perform set_config('myfifty.skip_activity', 'off', true);
   return old;
 end;
 $$;
@@ -267,6 +289,77 @@ create trigger expenses_validate
   before insert or update on public.expenses
   for each row execute function public.validate_expense();
 
+-- Scrive una riga nel registro attività (security definer: gli utenti non possono scriverci)
+create or replace function public.log_activity(
+  p_household uuid, p_actor uuid, p_action text, p_expense uuid default null,
+  p_kind text default null, p_description text default null,
+  p_amount bigint default null, p_old_amount bigint default null)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  -- casa in eliminazione (cascade) o modifiche "tecniche" (es. categoria eliminata): niente log
+  if not exists (select 1 from public.households where id = p_household)
+     or coalesce(current_setting('myfifty.skip_activity', true), '') = 'on' then
+    return;
+  end if;
+  insert into public.activity (household_id, actor, actor_name, action, expense_id, kind, description, amount_cents, old_amount_cents)
+  values (p_household, p_actor,
+          coalesce((select display_name from public.profiles where id = p_actor), ''),
+          p_action, p_expense, p_kind, p_description, p_amount, p_old_amount);
+  -- conserva solo gli ultimi 120 giorni
+  delete from public.activity where household_id = p_household and created_at < now() - interval '120 days';
+end;
+$$;
+revoke all on function public.log_activity(uuid, uuid, text, uuid, text, text, bigint, bigint) from public, anon, authenticated;
+
+create or replace function public.expenses_activity()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT' then
+    perform public.log_activity(new.household_id, auth.uid(), 'expense_added', new.id, new.kind, new.description, new.amount_cents);
+  elsif tg_op = 'UPDATE' then
+    perform public.log_activity(new.household_id, auth.uid(), 'expense_updated', new.id, new.kind, new.description,
+                                new.amount_cents, old.amount_cents);
+  else
+    perform public.log_activity(old.household_id, auth.uid(), 'expense_deleted', old.id, old.kind, old.description, old.amount_cents);
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists expenses_activity on public.expenses;
+create trigger expenses_activity
+  after insert or update or delete on public.expenses
+  for each row execute function public.expenses_activity();
+
+create or replace function public.members_activity()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT' then
+    perform public.log_activity(new.household_id, new.user_id, 'member_joined');
+  else
+    perform public.log_activity(old.household_id, old.user_id, 'member_left');
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists members_activity on public.household_members;
+create trigger members_activity
+  after insert or delete on public.household_members
+  for each row execute function public.members_activity();
+
 -- ---------------------------------------------------------------------
 -- RPC chiamate dall'app
 -- ---------------------------------------------------------------------
@@ -366,12 +459,14 @@ alter table public.households        enable row level security;
 alter table public.household_members enable row level security;
 alter table public.expenses          enable row level security;
 alter table public.categories        enable row level security;
+alter table public.activity          enable row level security;
 
 grant select, update on public.profiles to authenticated;
 grant select, update on public.households to authenticated;
 grant select on public.household_members to authenticated;
 grant select, insert, update, delete on public.expenses to authenticated;
 grant select, insert, update, delete on public.categories to authenticated;
+grant select on public.activity to authenticated;
 
 drop policy if exists "profiles_select" on public.profiles;
 create policy "profiles_select" on public.profiles for select to authenticated
@@ -425,6 +520,10 @@ create policy "categories_update" on public.categories for update to authenticat
 drop policy if exists "categories_delete" on public.categories;
 create policy "categories_delete" on public.categories for delete to authenticated
   using (public.is_member(household_id) and key <> 'other');
+
+drop policy if exists "activity_select" on public.activity;
+create policy "activity_select" on public.activity for select to authenticated
+  using (public.is_member(household_id));
 
 -- ---------------------------------------------------------------------
 -- Realtime: l'app riceve subito le modifiche fatte dagli altri membri
