@@ -1,5 +1,6 @@
 package com.nanobuo.myfifty.data
 
+import com.nanobuo.myfifty.domain.Activity
 import com.nanobuo.myfifty.domain.Category
 import com.nanobuo.myfifty.domain.Expense
 import com.nanobuo.myfifty.domain.ExpenseWrite
@@ -135,6 +136,18 @@ class Repository(val config: SupabaseConfig) {
             .decodeList<MemberRow>()
             .map { Member(it.userId, it.profiles?.displayName?.ifBlank { null } ?: "Membro", it.role) }
             .sortedBy { it.name.lowercase() }
+
+    // ---------------- Registro attività ----------------
+
+    /** Attività degli altri membri (di tutte le mie case) successive a [since] (ISO-8601). */
+    suspend fun activitySince(since: String, me: String): List<Activity> =
+        client.from("activity").select {
+            filter { gt("created_at", since); neq("actor", me) }
+            order("created_at", Order.ASCENDING)
+            limit(50)
+        }.decodeList()
+
+    suspend fun awaitSession() = client.auth.awaitInitialization()
 
     // ---------------- Categorie ----------------
 

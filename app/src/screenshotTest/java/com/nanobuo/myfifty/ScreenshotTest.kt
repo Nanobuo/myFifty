@@ -20,6 +20,7 @@ import com.nanobuo.myfifty.ui.screens.AuthScreen
 import com.nanobuo.myfifty.ui.screens.SettingsTab
 import com.nanobuo.myfifty.ui.screens.ExpenseEditorScreen
 import com.nanobuo.myfifty.ui.screens.HomeScreen
+import com.nanobuo.myfifty.ui.screens.SearchScreen
 import com.nanobuo.myfifty.ui.screens.StatsTab
 import com.nanobuo.myfifty.ui.theme.MyFiftyTheme
 import org.junit.Rule
@@ -73,10 +74,10 @@ class ScreenshotTest {
         return HouseholdData(h, m, list, loaded = true)
     }
 
-    private fun shot(name: String, dark: Boolean, content: @androidx.compose.runtime.Composable (AppViewModel) -> Unit) {
+    private fun shot(name: String, dark: Boolean, offline: Boolean = false, content: @androidx.compose.runtime.Composable (AppViewModel) -> Unit) {
         if (!enabled) return
         val vm = AppViewModel(ApplicationProvider.getApplicationContext<Application>())
-        vm.showPreview(sample(), "a", today = LocalDate.now().withDayOfMonth(3))
+        vm.showPreview(sample(), "a", today = LocalDate.now().withDayOfMonth(3), offline = offline)
         rule.setContent {
             MyFiftyTheme(dark = dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Box { content(vm) } }
@@ -90,10 +91,12 @@ class ScreenshotTest {
         File(dir, "$name-${if (dark) "dark" else "light"}.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    @Test fun homeLight() = shot("1_home", false) { HomeScreen(it, {}, {}, {}) }
-    @Test fun homeDark() = shot("1_home", true) { HomeScreen(it, {}, {}, {}) }
+    @Test fun homeLight() = shot("1_home", false) { HomeScreen(it, {}, {}, {}, {}) }
+    @Test fun homeDark() = shot("1_home", true) { HomeScreen(it, {}, {}, {}, {}) }
     @Test fun settings() = shot("2_altro", true) { vm -> SettingsTab(vm, sample()) {} }
     @Test fun stats() = shot("3_statistiche", false) { vm -> StatsTab(vm, sample()) }
     @Test fun editor() = shot("4_editor", false) { vm -> ExpenseEditorScreen(vm, null, null) {} }
+    @Test fun search() = shot("5_ricerca", false) { vm -> SearchScreen(vm, {}, {}) }
+    @Test fun offlineHome() = shot("6_offline", true, offline = true) { HomeScreen(it, {}, {}, {}, {}) }
     @Test fun auth() = shot("0_login", true) { vm -> AuthScreen(vm) }
 }

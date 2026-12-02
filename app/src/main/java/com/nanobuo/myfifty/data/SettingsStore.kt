@@ -1,6 +1,7 @@
 package com.nanobuo.myfifty.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -39,6 +40,11 @@ class SettingsStore(private val context: Context) {
     private val kTheme = stringPreferencesKey("theme")
     private val kHousehold = stringPreferencesKey("household_id")
     private val kLastUpdateCheck = longPreferencesKey("last_update_check")
+    private val kNotifyActivity = booleanPreferencesKey("notify_activity")
+    private val kNotifyReminders = booleanPreferencesKey("notify_reminders")
+    private val kAskedNotifications = booleanPreferencesKey("asked_notifications")
+    private val kLastActivitySeen = stringPreferencesKey("last_activity_seen")
+    private val kRemindersSent = stringPreferencesKey("reminders_sent")
 
     val theme: Flow<ThemeMode> = context.dataStore.data.map { p ->
         p[kTheme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
@@ -47,6 +53,28 @@ class SettingsStore(private val context: Context) {
     val householdId: Flow<String?> = context.dataStore.data.map { it[kHousehold] }
 
     suspend fun setTheme(mode: ThemeMode) = context.dataStore.edit { it[kTheme] = mode.name }
+
+    /** Notifiche delle attività dei coinquilini (attive di default). */
+    val notifyActivity: Flow<Boolean> = context.dataStore.data.map { it[kNotifyActivity] ?: true }
+    /** Promemoria: saldo di fine mese e spese ricorrenti (attivi di default). */
+    val notifyReminders: Flow<Boolean> = context.dataStore.data.map { it[kNotifyReminders] ?: true }
+    val askedNotifications: Flow<Boolean> = context.dataStore.data.map { it[kAskedNotifications] ?: false }
+    /** Ultima attività già vista (ISO-8601): le notifiche mostrano solo le successive. */
+    val lastActivitySeen: Flow<String?> = context.dataStore.data.map { it[kLastActivitySeen] }
+    /** Promemoria già inviati, es. "settle:<casa>:2026-11", separati da "|". */
+    val remindersSent: Flow<Set<String>> = context.dataStore.data.map {
+        it[kRemindersSent].orEmpty().split('|').filter { s -> s.isNotBlank() }.toSet()
+    }
+
+    suspend fun setNotifyActivity(on: Boolean) = context.dataStore.edit { it[kNotifyActivity] = on }
+    suspend fun setNotifyReminders(on: Boolean) = context.dataStore.edit { it[kNotifyReminders] = on }
+    suspend fun setAskedNotifications() = context.dataStore.edit { it[kAskedNotifications] = true }
+    suspend fun setLastActivitySeen(iso: String) = context.dataStore.edit { it[kLastActivitySeen] = iso }
+    suspend fun addReminderSent(key: String) = context.dataStore.edit {
+        // tiene solo gli ultimi 50
+        val list = it[kRemindersSent].orEmpty().split('|').filter { s -> s.isNotBlank() } + key
+        it[kRemindersSent] = list.takeLast(50).joinToString("|")
+    }
 
     val lastUpdateCheck: Flow<Long> = context.dataStore.data.map { it[kLastUpdateCheck] ?: 0L }
 

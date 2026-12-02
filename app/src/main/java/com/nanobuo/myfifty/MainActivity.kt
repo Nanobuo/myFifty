@@ -1,5 +1,6 @@
 package com.nanobuo.myfifty
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -29,6 +30,7 @@ class MainActivity : ComponentActivity() {
                 System.currentTimeMillis() - start < 3000
         }
         enableEdgeToEdge()
+        handleLink(intent)
         setContent {
             val mode by vm.theme.collectAsStateWithLifecycle()
             val dark = isAppDark(mode)
@@ -43,5 +45,17 @@ class MainActivity : ComponentActivity() {
             }
             MyFiftyTheme(dark = dark) { AppRoot(vm) }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLink(intent)
+    }
+
+    /** myfifty://join?code=X oppure https://<utente>.github.io/<repo>/invito/?c=X */
+    private fun handleLink(intent: Intent?) {
+        val uri = intent?.data ?: return
+        val code = uri.getQueryParameter("code") ?: uri.getQueryParameter("c") ?: uri.lastPathSegment
+        code?.let { vm.onInviteLink(it) }
     }
 }

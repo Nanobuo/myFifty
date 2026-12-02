@@ -16,6 +16,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -34,6 +35,7 @@ import com.nanobuo.myfifty.ui.screens.AuthScreen
 import com.nanobuo.myfifty.ui.screens.ExpenseEditorScreen
 import com.nanobuo.myfifty.ui.screens.HomeScreen
 import com.nanobuo.myfifty.ui.screens.HouseholdSetupScreen
+import com.nanobuo.myfifty.ui.screens.SearchScreen
 
 val LocalSnackbar = staticCompositionLocalOf { SnackbarHostState() }
 
@@ -41,6 +43,7 @@ object Routes {
     const val HOME = "home"
     const val EXPENSE = "expense?id={id}&month={month}"
     const val ADD_HOUSEHOLD = "household/add"
+    const val SEARCH = "search"
     fun expense(id: String? = null, month: String? = null) =
         "expense?id=${id.orEmpty()}&month=${month.orEmpty()}"
 }
@@ -64,6 +67,8 @@ fun AppRoot(vm: AppViewModel) {
                     Gate.READY -> MainNav(vm)
                 }
                 com.nanobuo.myfifty.ui.components.UpdateDialog(vm)
+                InviteDialog(vm, gate)
+                if (gate == Gate.READY) AskNotificationPermission(vm)
                 SnackbarHost(
                     snackbar,
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
@@ -123,7 +128,11 @@ private fun MainNav(vm: AppViewModel) {
                 onAddExpense = { month -> nav.navigate(Routes.expense(month = month)) },
                 onOpenExpense = { id -> nav.navigate(Routes.expense(id = id)) },
                 onAddHousehold = { nav.navigate(Routes.ADD_HOUSEHOLD) },
+                onSearch = { nav.navigate(Routes.SEARCH) },
             )
+        }
+        composable(Routes.SEARCH) {
+            SearchScreen(vm, onOpenExpense = { id -> nav.navigate(Routes.expense(id = id)) }, onBack = { nav.popBackStack() })
         }
         composable(
             Routes.EXPENSE,
@@ -141,6 +150,38 @@ private fun MainNav(vm: AppViewModel) {
         }
         composable(Routes.ADD_HOUSEHOLD) {
             HouseholdSetupScreen(vm, onBack = { nav.popBackStack() })
+        }
+    }
+}
+
+/** Conferma per entrare in una casa da un link d'invito (dopo il login, se serve). */
+@Composable
+private fun InviteDialog(vm: AppViewModel, gate: Gate) {
+    val code by vm.pendingInvite.collectAsStateWithLifecycle()
+    val c = code ?: return
+    if (gate != Gate.READY && gate != Gate.NO_HOUSEHOLD) return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = vm::dismissInvite,
+        title = { Text("Entrare nella casa?") },
+        text = { Text("Hai aperto un invito a una casa su myFifty (codice ${c.chunked(4).joinToString(" ")}). Vuoi unirti?") },
+        confirmButton = { TextButton(onClick = vm::acceptInvite) { Text("Entra") } },
+        dismissButton = { TextButton(onClick = vm::dismissInvite) { Text("Annulla") } },
+    )
+}
+
+/** Android 13+: chiede una volta il permesso per le notifiche. */
+@Composable
+private fun AskNotificationPermission(vm: AppViewModel) {
+    if (android.os.Build.VERSION.SDK_INT < 33) return
+    val asked by vm.settings.askedNotifications.collectAsStateWithLifecycle(initialValue = true)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { scope.launch { com.nanobuo.myfifty.notify.ActivityWorker.schedule(vm.getApplication()) } }
+    LaunchedEffect(asked) {
+        if (!asked) {
+            vm.settings.setAskedNotifications()
+            launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }

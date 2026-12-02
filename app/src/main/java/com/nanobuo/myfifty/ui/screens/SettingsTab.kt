@@ -82,6 +82,9 @@ fun SettingsTab(vm: AppViewModel, d: HouseholdData, onAddHousehold: () -> Unit) 
     val myName by vm.myName.collectAsStateWithLifecycle()
     val me = vm.myId
     val h = d.household
+    val pending by vm.pending.collectAsStateWithLifecycle()
+    val notifyActivity by vm.settings.notifyActivity.collectAsStateWithLifecycle(initialValue = true)
+    val notifyReminders by vm.settings.notifyReminders.collectAsStateWithLifecycle(initialValue = true)
 
     var dialog by remember { mutableStateOf<String?>(null) }
     var importPreview by remember { mutableStateOf<ImportExport.ImportResult?>(null) }
@@ -145,7 +148,7 @@ fun SettingsTab(vm: AppViewModel, d: HouseholdData, onAddHousehold: () -> Unit) 
                     IconButton({ dialog = "regen" }) { Icon(Icons.Outlined.Refresh, "Nuovo codice") }
                 }
                 Text(
-                    "Chi vive con te installa myFifty, si registra e inserisce questo codice.",
+                    "Condividi il link: chi lo apre con myFifty installato entra subito nella casa. In alternativa può inserire il codice a mano.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -190,6 +193,24 @@ fun SettingsTab(vm: AppViewModel, d: HouseholdData, onAddHousehold: () -> Unit) 
                 }
             }
         }
+        // ---------------- notifiche
+        item {
+            SectionCard(title = "Notifiche") {
+                NotifySwitch(
+                    "Attività dei coinquilini",
+                    "Spese aggiunte, modificate o eliminate dagli altri (controllo ogni 15 minuti circa)",
+                    notifyActivity,
+                ) { vm.setNotifyActivity(it) }
+                NotifySwitch(
+                    "Promemoria",
+                    "Saldo negli ultimi giorni del mese e spese ricorrenti da aggiungere a inizio mese",
+                    notifyReminders,
+                ) { vm.setNotifyReminders(it) }
+                if (!com.nanobuo.myfifty.notify.Notifications.canNotify(ctx)) {
+                    TextButton({ openNotificationSettings(ctx) }) { Text("Le notifiche sono disattivate: apri le impostazioni") }
+                }
+            }
+        }
         // ---------------- tema
         item {
             SectionCard(title = "Aspetto") {
@@ -222,7 +243,7 @@ fun SettingsTab(vm: AppViewModel, d: HouseholdData, onAddHousehold: () -> Unit) 
                 Text(myName.ifBlank { "—" }, style = MaterialTheme.typography.titleMedium)
                 Text(vm.myEmail.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ vm.signOut() }) {
+                    OutlinedButton({ if (pending.isEmpty()) vm.signOut() else dialog = "signout" }) {
                         Icon(Icons.AutoMirrored.Outlined.Logout, null); Text("  Esci")
                     }
                     TextButton({ dialog = "leave" }) { Text("Lascia la casa", color = MaterialTheme.colorScheme.error) }
@@ -253,6 +274,11 @@ fun SettingsTab(vm: AppViewModel, d: HouseholdData, onAddHousehold: () -> Unit) 
         "regen" -> ConfirmDialog(
             "Generare un nuovo codice?", "Il codice attuale smetterà di funzionare. I membri già presenti non vengono toccati.",
             "Genera", { vm.regenerateInvite() }, { dialog = null },
+        )
+        "signout" -> ConfirmDialog(
+            "Uscire dall'account?",
+            "Ci sono ${pending.size} modifiche non ancora sincronizzate (sei offline). Se esci adesso andranno perse.",
+            "Esci comunque", { vm.signOut() }, { dialog = null },
         )
         "leave" -> ConfirmDialog(
             "Lasciare \"${h.name}\"?",
@@ -332,7 +358,26 @@ private fun copy(ctx: Context, text: String) {
 }
 
 private fun shareInvite(ctx: Context, name: String, code: String) {
-    val msg = "Unisciti alla casa \"$name\" su myFifty per dividere le spese! Codice invito: $code"
+    val link = com.nanobuo.myfifty.BuildConfig.INVITE_URL + "?c=" + code
+    val msg = "Unisciti alla casa \"$name\" su myFifty per dividere le spese! Apri questo link: $link\n(oppure inserisci il codice $code nell'app)"
     val intent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, msg) }
-    ctx.startActivity(Intent.createChooser(intent, "Condividi codice invito"))
+    ctx.startActivity(Intent.createChooser(intent, "Invita nella casa"))
+}
+
+private fun openNotificationSettings(ctx: Context) {
+    val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { ctx.startActivity(intent) }
+}
+
+@Composable
+private fun NotifySwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.Switch(checked, onChange)
+    }
 }
