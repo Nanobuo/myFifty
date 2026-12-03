@@ -33,6 +33,15 @@ Dati salvati su [Supabase](https://supabase.com) e sincronizzati in tempo reale 
   per mese, ultimi 12 mesi, anno in corso o tutto.
 - **Sincronizzazione automatica** via Supabase Realtime: quello che inseriscono gli altri compare
   subito. Si aggiorna anche trascinando giù la lista o quando riapri l'app.
+- **Ricerca e filtri** su tutti i movimenti: testo (descrizione, note, categoria, chi ha pagato, importo),
+  periodo, categoria, chi ha pagato e tipo, con i totali dei risultati.
+- **Funziona offline**: i dati restano sul telefono; spese, modifiche, eliminazioni e categorie fatte senza
+  rete vengono messe in coda e sincronizzate da sole al ritorno della connessione.
+- **Notifiche**: attività dei coinquilini ("Bruno ha aggiunto «Spesa» · 86,40 €"), promemoria del saldo di
+  fine mese e delle spese ricorrenti. Senza servizi esterni: Android controlla le novità ogni ~15 minuti,
+  iOS quando il sistema lo concede. Si attivano/disattivano in *Altro → Notifiche*.
+- **Invito tramite link**: il codice invito si condivide come link
+  (`https://<utente>.github.io/<repo>/invito/?c=CODICE`) che apre l'app pronta a entrare nella casa.
 - **Import/Export**: backup JSON completo (reimportabile senza duplicati, anche in un'altra casa)
   e CSV con `;` per Excel / Fogli Google. L'import accetta anche CSV scritti a mano.
 - **Tema chiaro/scuro** che segue il telefono (o forzato dalle impostazioni). Logo, icona e splash
@@ -46,6 +55,12 @@ Dati salvati su [Supabase](https://supabase.com) e sincronizzati in tempo reale 
    [GitHub Actions](../../actions) oppure dalle *Releases* (pubblicate a ogni tag `v*`, es. `v1.0.0`).
 3. URL e chiave *anon* sono inseriti nell'APK in fase di build (secret `SUPABASE_URL` e `SUPABASE_ANON_KEY`
    o file `supabase.properties`): chi installa l'app deve solo registrarsi.
+
+### Pagina web dell'invito (GitHub Pages)
+
+Il link d'invito apre una piccola pagina (`docs/site`) che porta nell'app o mostra il codice e i link
+di download. Si attiva una volta sola: **Settings → Pages → Source: GitHub Actions**; il workflow
+`pages.yml` la pubblica a ogni modifica su `main`.
 
 ### Aggiornamenti e release
 

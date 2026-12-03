@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>myFifty</title>
+<meta name="description" content="myFifty: le spese di casa, divise in modo semplice.">
+<link rel="icon" href="img/logo-light.png">
+<style>
+  :root { --bg:#FBF8F1; --text:#1B2620; --muted:#4A5249; --primary:#2F7A50; --on-primary:#fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#13201A; --text:#E3EAE3; --muted:#B9C7BC; --primary:#8FCB9B; --on-primary:#0A2A16; } }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:440px; margin:0 auto; padding:48px 16px; text-align:center; }
+  img { width:140px; height:140px; border-radius:50%; }
+  .dark { display:none; }
+  @media (prefers-color-scheme: dark) { .light { display:none; } .dark { display:inline; } }
+  p { color:var(--muted); }
+  a.btn { display:block; margin-top:20px; padding:15px; border-radius:16px; background:var(--primary); color:var(--on-primary); font-weight:600; text-decoration:none; }
+</style>
+</head>
+<body>
+<main>
+  <img class="light" src="img/logo-light.png" alt="myFifty"><img class="dark" src="img/logo-dark.png" alt="">
+  <h1>myFifty</h1>
+  <p>Le spese di casa, divise in modo semplice. Per Android e iOS.</p>
+  <a class="btn" id="download" href="#">Scarica l'ultima versione</a>
+</main>
+<script>
+  var owner = location.hostname.split('.')[0];
+  var repo = location.pathname.split('/').filter(Boolean)[0] || 'myFifty';
+  document.getElementById('download').href = 'https://github.com/' + owner + '/' + repo + '/releases/latest';
+</script>
+</body>
+</html>
