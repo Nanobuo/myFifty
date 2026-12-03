@@ -16,6 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material3.Card
@@ -27,17 +29,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nanobuo.myfifty.domain.Category
 import com.nanobuo.myfifty.domain.Expense
 import com.nanobuo.myfifty.domain.ExpenseKind
 import com.nanobuo.myfifty.domain.Ledger
 import com.nanobuo.myfifty.domain.Money
 import com.nanobuo.myfifty.domain.MonthlySettlement
+import com.nanobuo.myfifty.domain.Offline
 import com.nanobuo.myfifty.domain.Recurring
 import com.nanobuo.myfifty.ui.AppViewModel
 import com.nanobuo.myfifty.ui.HouseholdData
@@ -64,6 +69,9 @@ fun MonthTab(
 ) {
     val me = vm.myId
     val cur = d.household.currency
+    val offline by vm.offline.collectAsStateWithLifecycle()
+    val pendingOps by vm.pending.collectAsStateWithLifecycle()
+    val pendingIds = remember(pendingOps) { Offline.pendingExpenseIds(pendingOps) }
     val monthExpenses = remember(d.expenses, month) { d.expenses.filter { it.yearMonth == month } }
     val summary = remember(monthExpenses) { Ledger.summary(monthExpenses) }
     val monthBalance = remember(monthExpenses, me) { me?.let { Ledger.balances(monthExpenses)[it] } ?: 0L }
@@ -81,6 +89,9 @@ fun MonthTab(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (offline || pendingOps.isNotEmpty()) {
+            item(key = "offline") { SyncBanner(offline, pendingOps.size) }
+        }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ onMonth(month.minusMonths(1)) }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Mese precedente") }
@@ -144,7 +155,7 @@ fun MonthTab(
                     modifier = Modifier.padding(top = 12.dp, start = 4.dp),
                 )
             }
-            items(list, key = { it.id }) { e -> ExpenseRow(e, d, me) { onOpen(e.id) } }
+            items(list, key = { it.id }) { e -> ExpenseRow(e, d, me, pending = e.id in pendingIds) { onOpen(e.id) } }
         }
         item { Spacer(Modifier.height(8.dp)) }
         if (monthExpenses.isNotEmpty()) item {
@@ -153,6 +164,9 @@ fun MonthTab(
     }
 }
 
+private fun shortDate(iso: String): String =
+    runCatching { LocalDate.parse(iso.take(10)).format(DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN)) }.getOrDefault(iso)
+
 private fun dayLabel(day: LocalDate): String = when (day) {
     LocalDate.now() -> "Oggi"
     LocalDate.now().minusDays(1) -> "Ieri"
@@ -160,7 +174,14 @@ private fun dayLabel(day: LocalDate): String = when (day) {
 }
 
 @Composable
-fun ExpenseRow(e: Expense, d: HouseholdData, me: String?, onClick: () -> Unit) {
+fun ExpenseRow(
+    e: Expense,
+    d: HouseholdData,
+    me: String?,
+    pending: Boolean = false,
+    showDate: Boolean = false,
+    onClick: () -> Unit,
+) {
     val cur = d.household.currency
     val kind = e.kindEnum
     val title = when (kind) {
@@ -189,8 +210,9 @@ fun ExpenseRow(e: Expense, d: HouseholdData, me: String?, onClick: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (e.recurring) Icon(Icons.Outlined.Autorenew, "Ricorrente", Modifier.padding(start = 4.dp).height(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (pending) Icon(Icons.Outlined.CloudUpload, "Non ancora sincronizzato", Modifier.padding(start = 4.dp).height(14.dp), tint = MaterialTheme.colorScheme.secondary)
                 }
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (showDate) "${shortDate(e.date)} · $subtitle" else subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
@@ -205,6 +227,25 @@ fun ExpenseRow(e: Expense, d: HouseholdData, me: String?, onClick: () -> Unit) {
                     )
                 }
             }
+        }
+    }
+}
+
+/** "Offline · 2 modifiche in attesa" / "Sincronizzazione in corso…" */
+@Composable
+fun SyncBanner(offline: Boolean, pendingCount: Int) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (offline) Icons.Outlined.CloudOff else Icons.Outlined.CloudUpload, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                when {
+                    offline && pendingCount == 0 -> "Sei offline: vedi i dati salvati sul telefono"
+                    offline -> "Offline · ${if (pendingCount == 1) "1 modifica" else "$pendingCount modifiche"} in attesa di sincronizzazione"
+                    else -> "Sincronizzazione di ${if (pendingCount == 1) "1 modifica" else "$pendingCount modifiche"}…"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 12.dp),
+            )
         }
     }
 }

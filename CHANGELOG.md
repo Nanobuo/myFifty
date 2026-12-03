@@ -1,5 +1,13 @@
 # Novità
 
+## 1.1.0
+
+- Ricerca e filtri su tutti i movimenti.
+- Funziona anche senza connessione: le modifiche si sincronizzano al ritorno della rete.
+- Notifiche delle attività dei coinquilini e promemoria del saldo e delle spese ricorrenti.
+- Invito tramite link.
+- Novità del database: rilancia `supabase/schema.sql` su Supabase prima di aggiornare.
+
 ## 1.0.0
 
 Prima versione di myFifty.

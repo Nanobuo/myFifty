@@ -60,7 +60,14 @@ android {
 
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         // repository da cui scaricare gli aggiornamenti (GitHub Releases)
-        buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "Nanobuo/myFifty"}\"")
+        val repo = System.getenv("GITHUB_REPOSITORY") ?: "Nanobuo/myFifty"
+        buildConfigField("String", "UPDATE_REPO", "\"$repo\"")
+        // pagina web dell'invito, pubblicata con GitHub Pages (docs/site)
+        val inviteHost = "${repo.substringBefore('/').lowercase()}.github.io"
+        val invitePath = "/${repo.substringAfter('/')}/invito"
+        buildConfigField("String", "INVITE_URL", "\"https://$inviteHost$invitePath/\"")
+        manifestPlaceholders["inviteHost"] = inviteHost
+        manifestPlaceholders["invitePath"] = invitePath
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
     }
 
@@ -125,6 +132,7 @@ dependencies {
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.work.runtime)
 
     implementation(platform(libs.supabase.bom))
     implementation(libs.supabase.auth)

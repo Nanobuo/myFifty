@@ -9,6 +9,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
@@ -58,6 +60,7 @@ fun HomeScreen(
     onAddExpense: (month: String) -> Unit,
     onOpenExpense: (id: String) -> Unit,
     onAddHousehold: () -> Unit,
+    onSearch: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var monthStr by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
@@ -105,6 +108,9 @@ fun HomeScreen(
                             )
                         }
                     }
+                },
+                actions = {
+                    if (current == Tab.MONTH) IconButton(onSearch) { Icon(Icons.Outlined.Search, "Cerca movimenti") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )

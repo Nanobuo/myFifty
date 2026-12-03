@@ -1,0 +1,104 @@
+name: iOS
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["ios/**", ".github/workflows/ios.yml", "supabase.properties"]
+  pull_request:
+    paths: ["ios/**"]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Allega l'.ipa alla release v<appVersion> (gradle.properties)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  core-tests:
+    name: Test logica (MyFiftyCore)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: swift test
+        working-directory: ios/MyFiftyCore
+        run: |
+          swift --version
+          swift test
+
+  app:
+    name: App iOS (build, screenshot, .ipa)
+    needs: core-tests
+    runs-on: macos-15
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Xcode più recente
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+
+      - name: Progetto (XcodeGen) e configurazione
+        run: |
+          brew install xcodegen >/dev/null
+          ./scripts/gen-config.sh
+          xcodegen generate
+
+      - name: Build per simulatore
+        run: |
+          set -o pipefail
+          xcodebuild -project MyFifty.xcodeproj -scheme MyFifty -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
+            -skipMacroValidation CODE_SIGNING_ALLOWED=NO build | tail -n 80
+
+      - name: Screenshot (simulatore, modalità demo)
+        run: ./scripts/screenshots.sh build/sim/Build/Products/Debug-iphonesimulator/myFifty.app
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ios-screenshots
+          path: ios/build/screenshots/*.png
+
+      - name: Pubblica gli screenshot sul branch ios-screenshots
+        if: github.event_name != 'pull_request'
+        working-directory: ios/build/screenshots
+        run: |
+          git init -q -b ios-screenshots
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          echo "Screenshot generati da ${GITHUB_SHA::7} (${GITHUB_REF_NAME})" > README.md
+          git add -A && git commit -q -m "Screenshot iOS ${GITHUB_SHA::7} [skip ci]"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" ios-screenshots
+
+      - name: .ipa non firmato (per sideload)
+        run: |
+          set -o pipefail
+          xcodebuild -project MyFifty.xcodeproj -scheme MyFifty -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/device \
+            -skipMacroValidation CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tail -n 30
+          VERSION=$(grep -E '^appVersion=' ../gradle.properties | cut -d= -f2 | tr -d '[:space:]')
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          rm -rf Payload && mkdir Payload
+          cp -R build/device/Build/Products/Release-iphoneos/myFifty.app Payload/
+          zip -qry "myFifty-$VERSION-ios-unsigned.ipa" Payload
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: myFifty-ios
+          path: ios/myFifty-*-ios-unsigned.ipa
+
+      - name: Allega alla release
+        if: inputs.release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          files: ios/myFifty-${{ env.VERSION }}-ios-unsigned.ipa

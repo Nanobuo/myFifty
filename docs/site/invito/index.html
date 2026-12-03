@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invito su myFifty</title>
+<meta name="description" content="Sei stato invitato in una casa su myFifty, l'app per dividere le spese di casa.">
+<meta property="og:title" content="Unisciti alla casa su myFifty">
+<meta property="og:description" content="Dividi le spese di casa con i tuoi coinquilini.">
+<meta property="og:image" content="../img/logo-light.png">
+<link rel="icon" href="../img/logo-light.png">
+<style>
+  :root { --bg:#FBF8F1; --card:#F1E8D6; --text:#1B2620; --muted:#4A5249; --primary:#2F7A50; --on-primary:#fff; --code:#F7DFA4; --on-code:#2A1D00; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#13201A; --card:#1F3A2C; --text:#E3EAE3; --muted:#B9C7BC; --primary:#8FCB9B; --on-primary:#0A2A16; --code:#5C4410; --on-code:#FBE3AD; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:440px; margin:0 auto; padding:32px 16px 48px; text-align:center; }
+  .logo { width:132px; height:132px; border-radius:50%; }
+  .logo.dark { display:none; }
+  @media (prefers-color-scheme: dark) { .logo.light { display:none; } .logo.dark { display:inline; } }
+  h1 { font-size:26px; margin:16px 0 4px; }
+  p { color:var(--muted); margin:8px 0; }
+  .code { display:inline-block; margin:20px 0 8px; padding:12px 20px; border-radius:16px; background:var(--code); color:var(--on-code);
+          font:700 28px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing:3px; }
+  .btn { display:block; margin:16px 0 0; padding:15px; border-radius:16px; background:var(--primary); color:var(--on-primary);
+         font-weight:600; text-decoration:none; font-size:17px; }
+  .btn.secondary { background:transparent; color:var(--primary); border:1.5px solid var(--primary); }
+  .card { text-align:left; background:var(--card); border-radius:20px; padding:16px 20px; margin-top:28px; }
+  .card h2 { font-size:16px; margin:0 0 8px; }
+  .card ol { margin:0; padding-left:20px; color:var(--muted); }
+  .card li { margin:4px 0; }
+  .hidden { display:none; }
+  footer { margin-top:28px; font-size:13px; color:var(--muted); }
+  footer a { color:var(--primary); }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo light" src="../img/logo-light.png" alt="myFifty">
+  <img class="logo dark" src="../img/logo-dark.png" alt="">
+  <h1>Sei stato invitato!</h1>
+  <p>Un coinquilino ti ha invitato a dividere le spese di casa su <strong>myFifty</strong>.</p>
+
+  <div id="withCode" class="hidden">
+    <div class="code" id="code"></div>
+    <p>Codice invito</p>
+    <a class="btn" id="open" href="#">Apri in myFifty</a>
+  </div>
+  <p id="noCode" class="hidden">Questo link non contiene un codice invito valido: chiedi a chi ti ha invitato di rimandarlo.</p>
+
+  <div class="card">
+    <h2>Non hai ancora l'app?</h2>
+    <ol>
+      <li>Scarica myFifty dall'ultima versione pubblicata (Android: file <em>.apk</em>).</li>
+      <li>Registrati con email e password.</li>
+      <li>Torna su questa pagina e tocca <em>Apri in myFifty</em>, oppure nell'app scegli <em>Entra con un codice invito</em> e inserisci il codice qui sopra.</li>
+    </ol>
+    <a class="btn secondary" id="download" href="#">Scarica myFifty</a>
+  </div>
+
+  <footer>myFifty · <a id="repo" href="#">progetto su GitHub</a></footer>
+</main>
+<script>
+  // https://<utente>.github.io/<repo>/invito/?c=CODICE
+  var owner = location.hostname.split('.')[0];
+  var repo = location.pathname.split('/').filter(Boolean)[0] || 'myFifty';
+  var repoUrl = 'https://github.com/' + owner + '/' + repo;
+  document.getElementById('download').href = repoUrl + '/releases/latest';
+  document.getElementById('repo').href = repoUrl;
+
+  var params = new URLSearchParams(location.search);
+  var code = (params.get('c') || params.get('code') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  if (code.length === 8) {
+    document.getElementById('withCode').classList.remove('hidden');
+    document.getElementById('code').textContent = code.slice(0, 4) + ' ' + code.slice(4);
+    var deep = 'myfifty://join?code=' + code;
+    var open = document.getElementById('open');
+    if (/Android/i.test(navigator.userAgent)) {
+      // Android: intent con ripiego sulla pagina di download se l'app non c'è
+      open.href = 'intent://join?code=' + code + '#Intent;scheme=myfifty;package=com.nanobuo.myfifty;S.browser_fallback_url=' +
+                  encodeURIComponent(repoUrl + '/releases/latest') + ';end';
+    } else {
+      open.href = deep;
+    }
+  } else {
+    document.getElementById('noCode').classList.remove('hidden');
+  }
+</script>
+</body>
+</html>

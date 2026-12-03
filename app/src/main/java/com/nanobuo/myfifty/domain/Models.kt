@@ -15,6 +15,7 @@ data class Household(
     @SerialName("created_at") val createdAt: String? = null,
 )
 
+@Serializable
 data class Member(
     val id: String,
     val name: String,
@@ -77,3 +78,37 @@ fun Expense.toWrite(): ExpenseWrite = ExpenseWrite(
     category = category, amountCents = amountCents, date = date, paidBy = paidBy,
     splitAmong = splitAmong, recurring = recurring, notes = notes.orEmpty(),
 )
+
+/** Una riga del registro attività (tabella `activity`). */
+@Serializable
+data class Activity(
+    val id: Long,
+    @SerialName("household_id") val householdId: String,
+    val actor: String? = null,
+    @SerialName("actor_name") val actorName: String = "",
+    val action: String,
+    val kind: String? = null,
+    val description: String? = null,
+    @SerialName("amount_cents") val amountCents: Long? = null,
+    @SerialName("old_amount_cents") val oldAmountCents: Long? = null,
+    @SerialName("created_at") val createdAt: String,
+) {
+    /** Testo della notifica, es. "Bruno ha aggiunto «Spesa» · 86,40 €". */
+    fun message(currency: String = "EUR"): String {
+        val who = actorName.ifBlank { "Un membro" }
+        val what = description?.takeIf { it.isNotBlank() }?.let { "«$it»" }
+            ?: when (kind) { "refund" -> "un rimborso"; "settlement" -> "un saldo"; else -> "una spesa" }
+        val amount = amountCents?.let { " · " + Money.format(it, currency) } ?: ""
+        return when (action) {
+            "expense_added" -> if (kind == "settlement") "$who ha registrato un saldo$amount" else "$who ha aggiunto $what$amount"
+            "expense_updated" ->
+                if (oldAmountCents != null && amountCents != null && oldAmountCents != amountCents)
+                    "$who ha modificato $what: ${Money.format(oldAmountCents, currency)} → ${Money.format(amountCents, currency)}"
+                else "$who ha modificato $what"
+            "expense_deleted" -> "$who ha eliminato $what$amount"
+            "member_joined" -> "$who è entrato nella casa"
+            "member_left" -> "$who ha lasciato la casa"
+            else -> "$who ha fatto una modifica"
+        }
+    }
+}
